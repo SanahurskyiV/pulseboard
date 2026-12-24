@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push makes the running check of the same branch pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Lint, types, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      # First, because it generates the Prisma client that lint and typecheck need.
+      - run: npm run build
+      - run: npm run lint
+      - run: npm run typecheck
+
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pulseboard
+      JWT_ACCESS_SECRET: only-for-tests-only-for-tests-only
+      COOKIE_SECURE: 'false'
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pulseboard
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pulseboard"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate -w apps/api
+      - name: Set the database to a time zone other than UTC
+        # A time zone bug once went unnoticed because every other database here runs in UTC.
+        run: psql "$DATABASE_URL" -c "ALTER DATABASE pulseboard SET timezone TO 'Europe/Kyiv'"
+      - run: npm run db:deploy -w apps/api
+      - name: Check that every schema change has a migration
+        run: npm run db:check -w apps/api
+      - run: npm test
+
+  docker:
+    name: Docker Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # The same commands as in the README, so the quick start cannot quietly break.
+      - run: cp .env.example .env
+      - run: docker compose up -d --build
+      - run: docker compose run --rm seed
+      # The script itself needs only a Socket.io client.
+      - run: npm ci -w apps/web
+      - run: node scripts/smoke.mjs http://localhost:8080
+      - if: failure()
+        run: docker compose ps --all && docker compose logs --no-color

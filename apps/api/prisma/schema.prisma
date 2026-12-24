@@ -1,0 +1,145 @@
+// Prisma 7: the connection URL lives in apps/api/prisma.config.ts, not here.
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  MEMBER
+  VIEWER
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+// Postgres sorts enums by declaration order, so ORDER BY priority just works.
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  email        String   @unique // lower-cased in the DTO
+  name         String
+  passwordHash String // argon2id
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions     Session[]
+  memberships  Membership[]
+  createdTasks Task[]
+}
+
+/// One login on one device. Revoking this row kills every token issued from it.
+model Session {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  expiresAt DateTime  @db.Timestamptz(3) // absolute cap, however often it is refreshed
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens RefreshToken[]
+
+  @@index([userId])
+}
+
+/// Single-use. A second use of the same token means it leaked: revoke the session.
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  sessionId String    @db.Uuid
+  tokenHash String    @unique // SHA-256; the raw token is never stored
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model Workspace {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships Membership[]
+  projects    Project[]
+  tasks       Task[]
+}
+
+/// The role lives here, not on User: one person can own A and only view B.
+model Membership {
+  workspaceId String   @db.Uuid
+  userId      String   @db.Uuid
+  role        Role     @default(MEMBER)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedTasks Task[]
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+model Project {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+
+  @@unique([workspaceId, name])
+  @@unique([id, workspaceId]) // target of Task's composite foreign key
+}
+
+model Task {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @db.Uuid // denormalised; the composite FKs keep it honest
+  projectId   String       @db.Uuid
+  assigneeId  String?      @db.Uuid
+  createdById String       @db.Uuid
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?    @db.Date
+  completedAt DateTime?    @db.Timestamptz(3) // set on entering DONE, cleared on leaving
+  version     Int          @default(1) // optimistic locking
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  // Direct cascade: deletes tasks before Postgres checks the NoAction key on assignee.
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // The project must belong to the same workspace.
+  project   Project     @relation(fields: [projectId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  // The assignee must be a member of the same workspace. Unassign before removing a member.
+  assignee  Membership? @relation(fields: [workspaceId, assigneeId], references: [workspaceId, userId], onDelete: NoAction)
+  createdBy User        @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, status])
+  @@index([workspaceId, assigneeId])
+  @@index([workspaceId, completedAt])
+  @@index([projectId])
+}

@@ -1,0 +1,94 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Follows the operating system, so there is no theme state to keep. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  color-scheme: light dark;
+  --radius: 0.5rem;
+  --background: #f9f9f9;
+  --foreground: #191919;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #2370cd;
+  --primary-foreground: #ffffff;
+  --secondary: #efefef;
+  --muted: #f1f1f1;
+  --muted-foreground: #666666;
+  --accent: #efefef;
+  --destructive: #c93032;
+  --border: #e3e3e3;
+  --input: #d4d4d4;
+  --ring: #519ced;
+  --chart-1: #257de0;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b0b0b;
+    --foreground: #efefef;
+    --card: #191919;
+    --popover: #202020;
+    --primary: #6aabf1;
+    --primary-foreground: #0b0b0b;
+    --secondary: #2a2a2a;
+    --muted: #242424;
+    --muted-foreground: #9c9c9c;
+    --accent: #2a2a2a;
+    --destructive: #f07a7b;
+    --border: #303030;
+    --input: #474747;
+    --ring: #338ced;
+    --chart-1: #338ced;
+    --chart-grid: #303030;
+    --chart-axis: #474747;
+  }
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
